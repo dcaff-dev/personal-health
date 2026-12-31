@@ -1,4 +1,17 @@
 
+import type {
+  DateSource,
+  RecordKind,
+} from "@/lib/records/component-types";
+
+export type {
+  DateSource,
+  RecordKind,
+  RecordComponentType,
+  RecordComponent,
+  NewRecordComponent,
+} from "@/lib/records/component-types";
+
 export type RecordType =
   | "activity"
   | "sleep"
@@ -55,6 +68,9 @@ export interface RawSubmission {
 export interface HealthRecord {
   id: string;
   record_type: RecordType;
+  record_kind: RecordKind;
+  date_source: DateSource;
+  source_excerpt: string | null;
   title: string | null;
   occurred_at: string;
   ended_at: string | null;
@@ -75,6 +91,9 @@ export interface HealthRecord {
 
 export interface NewHealthRecord {
   record_type: RecordType;
+  record_kind?: RecordKind;
+  date_source?: DateSource;
+  source_excerpt?: string | null;
   title?: string | null;
   occurred_at: string;
   ended_at?: string | null;

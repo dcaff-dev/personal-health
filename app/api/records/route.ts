@@ -6,97 +6,69 @@ import type {
   NewHealthRecord,
   RecordType,
   ValueStatus,
+  JsonValue,
 } from "@/lib/types";
+import type { DateSource, RecordKind } from "@/lib/records/component-types";
 
 const recordTypes: RecordType[] = [
-  "activity",
-  "sleep",
-  "meal",
-  "recovery",
-  "performance",
-  "measurement",
-  "context",
-  "hydration",
-  "supplement",
+  "activity", "sleep", "meal", "recovery", "performance",
+  "measurement", "context", "hydration", "supplement",
 ];
 
 const valueStatuses: ValueStatus[] = [
-  "measured",
-  "estimated",
-  "reported",
-  "unknown",
+  "measured", "estimated", "reported", "unknown",
+];
+
+const recordKinds: RecordKind[] = ["event", "observation"];
+const dateSources: DateSource[] = [
+  "explicit", "relative", "inferred", "unknown",
 ];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    value
-  );
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-function isNullableString(value: unknown): boolean {
-  return value === null || typeof value === "string";
-}
-
-function isNullableNumber(value: unknown): boolean {
-  return value === null ||
-    (typeof value === "number" && Number.isFinite(value));
-}
-
-function isJsonValue(value: unknown): boolean {
+function isJsonValue(value: unknown): value is JsonValue {
   if (
     value === null ||
     typeof value === "string" ||
     typeof value === "boolean"
-  ) {
-    return true;
-  }
+  ) return true;
 
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
+  if (typeof value === "number") return Number.isFinite(value);
 
-  if (Array.isArray(value)) {
-    return value.every(isJsonValue);
-  }
+  if (Array.isArray(value)) return value.every(isJsonValue);
 
-  if (isObject(value)) {
-    return Object.values(value).every(isJsonValue);
-  }
+  if (isObject(value)) return Object.values(value).every(isJsonValue);
 
   return false;
 }
 
-function isJsonObject(value: unknown): boolean {
-  return isObject(value) && Object.values(value).every(isJsonValue);
+function isTimezone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isValidRecord(body: unknown): body is NewHealthRecord {
   if (!isObject(body)) return false;
 
-  const allowedFields = [
-    "record_type",
-    "title",
-    "occurred_at",
-    "ended_at",
-    "timezone",
-    "numeric_value",
-    "numeric_unit",
-    "numeric_lower_bound",
-    "numeric_upper_bound",
-    "value_status",
-    "confidence",
-    "source",
-    "payload",
-    "raw_submission_id",
+  const allowed = [
+    "record_type", "record_kind", "date_source", "source_excerpt",
+    "title", "occurred_at", "ended_at", "timezone", "numeric_value",
+    "numeric_unit", "numeric_lower_bound", "numeric_upper_bound",
+    "value_status", "confidence", "source", "payload", "raw_submission_id",
   ];
 
-  if (Object.keys(body).some((key) => !allowedFields.includes(key))) {
-    return false;
-  }
+  if (Object.keys(body).some((key) => !allowed.includes(key))) return false;
 
   if (
     typeof body.record_type !== "string" ||
@@ -109,58 +81,66 @@ function isValidRecord(body: unknown): body is NewHealthRecord {
   ) return false;
 
   if (
+    body.record_kind !== undefined &&
+    !recordKinds.includes(body.record_kind as RecordKind)
+  ) return false;
+
+  if (
+    body.date_source !== undefined &&
+    !dateSources.includes(body.date_source as DateSource)
+  ) return false;
+
+  if (
     body.title !== undefined &&
-    (
-      !isNullableString(body.title) ||
-      (typeof body.title === "string" && body.title.length > 500)
-    )
+    body.title !== null &&
+    (typeof body.title !== "string" || body.title.length > 500)
+  ) return false;
+
+  if (
+    body.source_excerpt !== undefined &&
+    body.source_excerpt !== null &&
+    (typeof body.source_excerpt !== "string" || body.source_excerpt.length > 10000)
   ) return false;
 
   if (
     body.ended_at !== undefined &&
-    !isNullableString(body.ended_at)
+    body.ended_at !== null &&
+    (
+      typeof body.ended_at !== "string" ||
+      Number.isNaN(Date.parse(body.ended_at))
+    )
   ) return false;
 
   if (
     body.timezone !== undefined &&
-    (
-      !isNullableString(body.timezone) ||
-      (typeof body.timezone === "string" && !isValidTimezone(body.timezone))
-    )
+    body.timezone !== null &&
+    (typeof body.timezone !== "string" || !isTimezone(body.timezone))
   ) return false;
 
-  if (
-    body.numeric_value !== undefined &&
-    !isNullableNumber(body.numeric_value)
-  ) return false;
+  for (const key of [
+    "numeric_value",
+    "numeric_lower_bound",
+    "numeric_upper_bound",
+    "confidence",
+  ]) {
+    const value = body[key];
+
+    if (
+      value !== undefined &&
+      value !== null &&
+      (typeof value !== "number" || !Number.isFinite(value))
+    ) return false;
+  }
 
   if (
-    body.numeric_lower_bound !== undefined &&
-    !isNullableNumber(body.numeric_lower_bound)
-  ) return false;
-
-  if (
-    body.numeric_upper_bound !== undefined &&
-    !isNullableNumber(body.numeric_upper_bound)
+    typeof body.confidence === "number" &&
+    (body.confidence < 0 || body.confidence > 1)
   ) return false;
 
   if (
     body.numeric_unit !== undefined &&
-    (
-      !isNullableString(body.numeric_unit) ||
-      (typeof body.numeric_unit === "string" && body.numeric_unit.length > 50)
-    )
-  ) return false;
-
-  if (
-    body.confidence !== undefined &&
-    (
-      !isNullableNumber(body.confidence) ||
-      (
-        typeof body.confidence === "number" &&
-        (body.confidence < 0 || body.confidence > 1)
-      )
-    )
+    body.numeric_unit !== null &&
+    (typeof body.numeric_unit !== "string" || body.numeric_unit.length > 50)
   ) return false;
 
   if (
@@ -168,8 +148,7 @@ function isValidRecord(body: unknown): body is NewHealthRecord {
     !valueStatuses.includes(body.value_status as ValueStatus)
   ) return false;
 
-  // Client-created records are manual or imported.
-  // AI and system records must be created by trusted server-side code.
+  // Clients cannot assign trusted AI/system provenance.
   if (
     body.source !== undefined &&
     body.source !== "manual" &&
@@ -178,16 +157,13 @@ function isValidRecord(body: unknown): body is NewHealthRecord {
 
   if (
     body.payload !== undefined &&
-    !isJsonObject(body.payload)
+    (!isObject(body.payload) || !isJsonValue(body.payload))
   ) return false;
 
   if (
     body.raw_submission_id !== undefined &&
     body.raw_submission_id !== null &&
-    (
-      typeof body.raw_submission_id !== "string" ||
-      !isUuid(body.raw_submission_id)
-    )
+    !isUuid(body.raw_submission_id)
   ) return false;
 
   if (
@@ -204,15 +180,6 @@ function isValidRecord(body: unknown): body is NewHealthRecord {
   return true;
 }
 
-function isValidTimezone(value: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function GET() {
   try {
     const { data: session } = await auth.getSession();
@@ -220,17 +187,19 @@ export async function GET() {
     if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: "Authentication required." },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
-    const userId = session.user.id;
     const sql = getDb();
 
-    const rows = await sql`
+    const records = await sql`
       SELECT
         id,
         record_type,
+        record_kind,
+        date_source,
+        source_excerpt,
         title,
         occurred_at,
         ended_at,
@@ -248,22 +217,19 @@ export async function GET() {
         created_at,
         updated_at
       FROM health_records
-      WHERE user_id = ${userId}
+      WHERE user_id = ${session.user.id}
         AND status = 'active'
       ORDER BY occurred_at DESC
       LIMIT 200
     `;
 
-    return NextResponse.json({
-      success: true,
-      records: rows,
-    });
+    return NextResponse.json({ success: true, records });
   } catch (error) {
     console.error("Health record retrieval failed:", error);
 
     return NextResponse.json(
       { success: false, message: "Records could not be retrieved." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -275,7 +241,7 @@ export async function POST(request: Request) {
     if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: "Authentication required." },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
@@ -286,21 +252,20 @@ export async function POST(request: Request) {
     } catch {
       return NextResponse.json(
         { success: false, message: "Invalid JSON request." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     if (!isValidRecord(body)) {
       return NextResponse.json(
         { success: false, message: "The record contains invalid or missing fields." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const userId = session.user.id;
     const sql = getDb();
 
-    // Verify that any linked raw submission belongs to this account.
     if (body.raw_submission_id) {
       const submission = await sql`
         SELECT id
@@ -313,7 +278,7 @@ export async function POST(request: Request) {
       if (submission.length === 0) {
         return NextResponse.json(
           { success: false, message: "The linked submission was not found in your account." },
-          { status: 404 }
+          { status: 404 },
         );
       }
     }
@@ -322,6 +287,9 @@ export async function POST(request: Request) {
       INSERT INTO health_records (
         user_id,
         record_type,
+        record_kind,
+        date_source,
+        source_excerpt,
         title,
         occurred_at,
         ended_at,
@@ -340,6 +308,9 @@ export async function POST(request: Request) {
       VALUES (
         ${userId},
         ${body.record_type},
+        ${body.record_kind ?? "event"},
+        ${body.date_source ?? "unknown"},
+        ${body.source_excerpt ?? null},
         ${body.title ?? null},
         ${body.occurred_at},
         ${body.ended_at ?? null},
@@ -355,37 +326,19 @@ export async function POST(request: Request) {
         ${body.raw_submission_id ?? null},
         'active'
       )
-      RETURNING
-        id,
-        record_type,
-        title,
-        occurred_at,
-        ended_at,
-        timezone,
-        numeric_value,
-        numeric_unit,
-        numeric_lower_bound,
-        numeric_upper_bound,
-        value_status,
-        confidence,
-        source,
-        payload,
-        raw_submission_id,
-        status,
-        created_at,
-        updated_at
+      RETURNING *
     `;
 
     return NextResponse.json(
       { success: true, record: rows[0] },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
     console.error("Health record creation failed:", error);
 
     return NextResponse.json(
       { success: false, message: "The record could not be created." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

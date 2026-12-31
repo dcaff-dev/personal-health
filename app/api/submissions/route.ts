@@ -139,13 +139,22 @@ export async function POST(request: Request) {
       RETURNING id, submitted_at, processing_status
     `;
 
+    const submission = rows[0];
+
     return NextResponse.json(
       {
         success: true,
+
+        // Top-level fields expected by the dashboard.
+        id: submission.id,
+        submittedAt: submission.submitted_at,
+        processingStatus: submission.processing_status,
+
+        // Preserve the nested response for compatibility.
         submission: {
-          id: rows[0].id,
-          submittedAt: rows[0].submitted_at,
-          processingStatus: rows[0].processing_status,
+          id: submission.id,
+          submittedAt: submission.submitted_at,
+          processingStatus: submission.processing_status,
         },
       },
       { status: 201 }

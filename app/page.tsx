@@ -1,9 +1,52 @@
 
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-type Tab = "Overview" | "Activity" | "Nutrition" | "Recovery" | "AI / Input";
+type Tab =
+  | "Overview"
+  | "Activity"
+  | "Nutrition"
+  | "Recovery"
+  | "AI / Input";
+
+type RecordAttribute = {
+  name?: string;
+  key?: string;
+  value: string | number | boolean | null;
+  unit?: string | null;
+};
+
+type HealthRecord = {
+  id: string;
+  record_type: string;
+  title: string | null;
+  occurred_at: string;
+  ended_at: string | null;
+  numeric_value: number | null;
+  numeric_unit: string | null;
+  value_status: string;
+  source: string;
+  payload: Record<string, unknown>;
+  status: string;
+};
+
+type Goal = {
+  id: string;
+  title: string;
+  description: string | null;
+  status: string;
+  goal_horizon: string;
+};
+
+type ScoreSnapshot = {
+  id: string;
+  score_date: string;
+  score_category: string;
+  score: number;
+  algorithm_version: string;
+  data_confidence: number | null;
+};
 
 const tabs: { name: Tab; icon: string }[] = [
   { name: "Overview", icon: "◫" },
@@ -13,61 +56,130 @@ const tabs: { name: Tab; icon: string }[] = [
   { name: "AI / Input", icon: "✳" },
 ];
 
-const categories = [
-  { name: "Sleep", score: 86, detail: "Duration and timing", color: "blue" },
-  { name: "Sleep consistency", score: 78, detail: "Recent sleep schedule", color: "purple" },
-  { name: "Exercise alignment", score: 91, detail: "Activity relative to goals", color: "orange" },
-  { name: "Activity level", score: 82, detail: "Movement and training", color: "green" },
-  { name: "Recovery", score: 84, detail: "Readiness and recovery context", color: "red" },
-  { name: "Nutrition", score: 79, detail: "Food quality and coverage", color: "yellow" },
-];
-
-const sleepData = [
-  { day: "M", start: 22.5, end: 6.8, hours: "8h 18m" },
-  { day: "T", start: 23.2, end: 7.1, hours: "7h 54m" },
-  { day: "W", start: 22.8, end: 7.4, hours: "8h 36m" },
-  { day: "T", start: 23.8, end: 6.6, hours: "6h 48m" },
-  { day: "F", start: 22.2, end: 7.2, hours: "9h" },
-  { day: "S", start: 23.4, end: 8.1, hours: "8h 42m" },
-  { day: "S", start: 22.9, end: 7.0, hours: "8h 06m" },
-];
-
-const pageCopy: Record<Tab, { eyebrow: string; title: string; description: string }> = {
+const pageCopy: Record<
+  Tab,
+  { eyebrow: string; title: string; description: string }
+> = {
   Overview: {
     eyebrow: "YOUR PERSONAL DASHBOARD",
     title: "The bigger picture.",
-    description: "Your well-being, connected. See how the different pieces fit together.",
+    description:
+      "Your well-being, connected. See how the different pieces fit together.",
   },
   Activity: {
     eyebrow: "MOVEMENT & PERFORMANCE",
     title: "Activity.",
-    description: "Training, everyday movement, and performance in one place.",
+    description:
+      "Training, everyday movement, and performance in one place.",
   },
   Nutrition: {
     eyebrow: "FOOD & FUEL",
     title: "Nutrition.",
-    description: "Meals, nutrients, hydration, and the patterns behind them.",
+    description:
+      "Meals, nutrients, hydration, and the patterns behind them.",
   },
   Recovery: {
     eyebrow: "SLEEP & READINESS",
     title: "Recovery.",
-    description: "Sleep, stress, soreness, and the context around how you feel.",
+    description:
+      "Sleep, stress, soreness, and the context around how you feel.",
   },
   "AI / Input": {
     eyebrow: "YOUR DIGITAL SECRETARY",
     title: "Let's get it logged.",
-    description: "Drop in a note, workout, meal, screenshot description, or anything else worth tracking.",
+    description:
+      "Tell your secretary what happened. It will organize the information and save it to your private history.",
   },
 };
+
+function formatDate(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date unavailable";
+  }
+
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function titleForRecord(record: HealthRecord) {
+  if (record.title?.trim()) return record.title;
+
+  return (
+    record.record_type.charAt(0).toUpperCase() +
+    record.record_type.slice(1)
+  );
+}
+
+function payloadText(
+  payload: Record<string, unknown>,
+  key: string,
+): string | null {
+  const value = payload[key];
+
+  return typeof value === "string" && value.trim()
+    ? value.trim()
+    : null;
+}
+
+function classificationForRecord(record: HealthRecord) {
+  const classification = record.payload.classification;
+
+  if (
+    classification &&
+    typeof classification === "object" &&
+    !Array.isArray(classification)
+  ) {
+    const value = classification as Record<string, unknown>;
+
+    return {
+      category:
+        typeof value.category === "string"
+          ? value.category
+          : null,
+      subcategory:
+        typeof value.subcategory === "string"
+          ? value.subcategory
+          : null,
+    };
+  }
+
+  return {
+    category: payloadText(record.payload, "category"),
+    subcategory: payloadText(record.payload, "subcategory"),
+  };
+}
+
+function attributesForRecord(
+  record: HealthRecord,
+): RecordAttribute[] {
+  const attributes = record.payload.attributes;
+
+  if (!Array.isArray(attributes)) return [];
+
+  return attributes.filter(
+    (attribute): attribute is RecordAttribute =>
+      Boolean(
+        attribute &&
+          typeof attribute === "object" &&
+          !Array.isArray(attribute) &&
+          "value" in attribute,
+      ),
+  );
+}
 
 function SectionHeading({
   eyebrow,
   title,
-  action,
 }: {
   eyebrow?: string;
   title: string;
-  action?: string;
 }) {
   return (
     <div className="section-heading">
@@ -75,200 +187,320 @@ function SectionHeading({
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}
         <h2>{title}</h2>
       </div>
-      {action && <button className="text-button">{action} <span>↗</span></button>}
     </div>
   );
 }
 
-function ScoreRing({
-  score,
-  color = "blue",
-  size = "large",
-}: {
-  score: number;
-  color?: string;
-  size?: "large" | "small";
-}) {
-  return (
-    <div
-      className={`score-ring ${color} ${size}`}
-      style={{ "--score": `${score * 3.6}deg` } as React.CSSProperties}
-    >
-      <div className="score-ring-inner">
-        <strong>{score}</strong>
-        <span>/ 100</span>
-      </div>
-    </div>
-  );
-}
-
-function ScoreCard({
-  name,
-  score,
+function DataCard({
+  label,
+  value,
   detail,
-  color,
 }: {
-  name: string;
-  score: number;
+  label: string;
+  value: string | number;
   detail: string;
-  color: string;
 }) {
   return (
     <div className="score-card">
       <div className="score-card-top">
-        <span className={`score-dot ${color}`} />
-        <span className="score-card-name">{name}</span>
-        <span className="score-number">{score}</span>
-      </div>
-      <div className="score-track">
-        <div className={`score-fill ${color}`} style={{ width: `${score}%` }} />
+        <span className="score-card-name">{label}</span>
+        <strong className="score-number">{value}</strong>
       </div>
       <p>{detail}</p>
     </div>
   );
 }
 
-function SleepChart() {
-  return (
-    <div className="sleep-chart">
-      <div className="chart-y-labels">
-        <span>10 PM</span>
-        <span>12 AM</span>
-        <span>2 AM</span>
-        <span>4 AM</span>
-        <span>6 AM</span>
-        <span>8 AM</span>
-      </div>
-      <div className="chart-main">
-        <div className="chart-grid">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div className="chart-grid-line" key={index} />
-          ))}
-        </div>
-        <div className="sleep-bars">
-          {sleepData.map((item, index) => {
-            const top = ((item.start - 22) / 10) * 100;
-            const duration =
-              ((item.end + (item.end < item.start ? 24 : 0) - item.start) / 10) * 100;
+function RecordList({
+  records,
+  emptyMessage,
+}: {
+  records: HealthRecord[];
+  emptyMessage: string;
+}) {
+  if (records.length === 0) {
+    return <p className="empty-state">{emptyMessage}</p>;
+  }
 
-            return (
-              <div className="sleep-day" key={index}>
-                <div
-                  className="sleep-bar"
-                  style={{
-                    top: `${Math.max(0, top)}%`,
-                    height: `${Math.min(100 - top, duration)}%`,
-                  }}
-                  title={`${item.hours} of sleep`}
-                />
-                <span className="sleep-day-label">{item.day}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+  return (
+    <div className="observation-list">
+      {records.map((record) => {
+        const classification = classificationForRecord(record);
+        const attributes = attributesForRecord(record);
+
+        return (
+          <div className="observation" key={record.id}>
+            <span className="observation-icon blue-icon">◈</span>
+
+            <div>
+              <strong>{titleForRecord(record)}</strong>
+
+              <p>
+                {formatDate(record.occurred_at)}
+                {record.numeric_value !== null
+                  ? ` · ${record.numeric_value} ${
+                      record.numeric_unit ?? ""
+                    }`
+                  : ""}
+              </p>
+
+              <p>
+                {record.value_status} value · {record.source} source
+              </p>
+
+              {(classification.category ||
+                classification.subcategory) && (
+                <p>
+                  {classification.category}
+                  {classification.subcategory
+                    ? ` / ${classification.subcategory}`
+                    : ""}
+                </p>
+              )}
+
+              {attributes.length > 0 && (
+                <details className="record-attributes">
+                  <summary>
+                    {attributes.length} extracted attribute
+                    {attributes.length === 1 ? "" : "s"}
+                  </summary>
+
+                  <ul>
+                    {attributes.map((attribute, index) => (
+                      <li key={index}>
+                        <strong>
+                          {attribute.name || attribute.key || "Attribute"}:
+                        </strong>{" "}
+                        {String(attribute.value)}
+                        {attribute.unit ? ` ${attribute.unit}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function OverviewPage() {
+function OverviewPage({
+  records,
+  goals,
+  snapshots,
+}: {
+  records: HealthRecord[];
+  goals: Goal[];
+  snapshots: ScoreSnapshot[];
+}) {
+  const activeGoals = goals.filter(
+    (goal) => goal.status === "active",
+  );
+
+  const recordCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+
+    for (const record of records) {
+      counts[record.record_type] =
+        (counts[record.record_type] ?? 0) + 1;
+    }
+
+    return counts;
+  }, [records]);
+
+  const recentRecords = records.slice(0, 6);
+
+  const sleepRecords = records.filter(
+    (record) => record.record_type === "sleep",
+  );
+
+  const latestScores = useMemo(() => {
+    const latest = new Map<string, ScoreSnapshot>();
+
+    for (const snapshot of snapshots) {
+      const existing = latest.get(snapshot.score_category);
+
+      if (
+        !existing ||
+        snapshot.score_date > existing.score_date
+      ) {
+        latest.set(snapshot.score_category, snapshot);
+      }
+    }
+
+    return Array.from(latest.values());
+  }, [snapshots]);
+
   return (
     <>
       <section className="hero-grid">
         <div className="card daily-card">
           <div className="daily-card-heading">
             <div>
-              <div className="eyebrow">TODAY'S SNAPSHOT</div>
-              <h2>Daily grade</h2>
+              <div className="eyebrow">YOUR DATABASE</div>
+              <h2>Current snapshot</h2>
             </div>
-            <span className="live-pill"><span /> DEMO</span>
+
+            <span className="live-pill">
+              <span /> LIVE DATA
+            </span>
           </div>
+
           <div className="daily-grade-content">
-            <ScoreRing score={84} />
             <div className="daily-grade-copy">
-              <div className="grade-label">A solid day</div>
-              <p>A balanced snapshot across activity, sleep, nutrition, and recovery.</p>
-              <div className="grade-comparison"><span>↗</span> Example weekly context</div>
+              <div className="grade-label">
+                {records.length} recorded entries
+              </div>
+
+              <p>
+                Your dashboard is reading from your private account.
+                No sample measurements are included.
+              </p>
+
+              <div className="grade-comparison">
+                {activeGoals.length} active goals
+              </div>
             </div>
           </div>
+
           <div className="daily-card-footer">
-            <span>Updated as new information is logged</span>
+            <span>
+              Archived and voided records are excluded.
+            </span>
             <span className="footer-spark">✳</span>
           </div>
         </div>
 
         <div className="card insight-card">
           <div className="card-icon orange-icon">✳</div>
-          <div className="eyebrow">AI OBSERVATION</div>
-          <h3>Context is everything.</h3>
+          <div className="eyebrow">SCORING STATUS</div>
+
+          <h3>
+            {latestScores.length > 0
+              ? "Saved scores available."
+              : "Your baseline is still forming."}
+          </h3>
+
           <p>
-            A training session doesn't exist in isolation. Sleep, recent workload,
-            nutrition, and recovery all help explain what the numbers mean.
+            {latestScores.length > 0
+              ? "These are previously saved score snapshots. New scores will appear when the scoring engine is implemented."
+              : "Daily and category grades will appear once real scoring rules have been implemented. Missing information is not treated as a bad result."}
           </p>
+
           <div className="insight-footer">
-            <span className="insight-tag">Example insight</span>
-            <span>→</span>
+            <span className="insight-tag">
+              {latestScores.length} saved categories
+            </span>
           </div>
         </div>
       </section>
 
       <section className="dashboard-section">
-        <SectionHeading eyebrow="THE BREAKDOWN" title="Your category scores" action="View details" />
+        <SectionHeading
+          eyebrow="YOUR RECORDS"
+          title="Data by category"
+        />
+
         <div className="score-grid">
-          {categories.map((category) => (
-            <ScoreCard key={category.name} {...category} />
-          ))}
+          <DataCard
+            label="Activity"
+            value={recordCounts.activity ?? 0}
+            detail="Recorded activity entries"
+          />
+
+          <DataCard
+            label="Sleep"
+            value={recordCounts.sleep ?? 0}
+            detail="Recorded sleep entries"
+          />
+
+          <DataCard
+            label="Meals"
+            value={recordCounts.meal ?? 0}
+            detail="Recorded meal entries"
+          />
+
+          <DataCard
+            label="Recovery"
+            value={recordCounts.recovery ?? 0}
+            detail="Recovery entries"
+          />
+
+          <DataCard
+            label="Performance"
+            value={recordCounts.performance ?? 0}
+            detail="Performance entries"
+          />
+
+          <DataCard
+            label="Other"
+            value={records.filter(
+              (record) =>
+                ![
+                  "activity",
+                  "sleep",
+                  "meal",
+                  "recovery",
+                  "performance",
+                ].includes(record.record_type),
+            ).length}
+            detail="Measurements and other context"
+          />
         </div>
-        <p className="section-note">
-          Illustrative scores only. Actual scoring will be based on recorded data,
-          goals, trends, and data confidence.
-        </p>
       </section>
 
       <section className="lower-grid">
         <div className="card sleep-card">
-          <SectionHeading eyebrow="THE LAST 7 DAYS" title="Sleep rhythm" action="Full history" />
-          <div className="sleep-summary">
-            <div>
-              <strong>8h 12m</strong>
-              <span>Average duration</span>
-            </div>
-            <div className="sleep-summary-side">
-              <span className="trend-up">↗ Example trend</span>
-              <span>Across 7 nights</span>
-            </div>
-          </div>
-          <SleepChart />
-          <div className="chart-legend">
-            <span className="legend-dot" /> Sleep window
-            <span className="legend-caption">Illustrative data</span>
-          </div>
+          <SectionHeading
+            eyebrow="RECOVERY"
+            title="Recent sleep records"
+          />
+
+          <RecordList
+            records={sleepRecords.slice(0, 5)}
+            emptyMessage="No sleep records have been entered yet."
+          />
         </div>
 
         <div className="card observations-card">
-          <SectionHeading eyebrow="THE CONNECTED VIEW" title="Worth noticing" />
-          <div className="observation">
-            <span className="observation-icon blue-icon">☾</span>
-            <div>
-              <strong>Sleep timing matters</strong>
-              <p>Duration and consistency are tracked separately.</p>
-            </div>
-          </div>
-          <div className="observation">
-            <span className="observation-icon orange-icon">↗</span>
-            <div>
-              <strong>Training needs context</strong>
-              <p>Recent sessions help interpret performance and recovery.</p>
-            </div>
-          </div>
-          <div className="observation">
-            <span className="observation-icon green-icon">◉</span>
-            <div>
-              <strong>Missing data isn't failure</strong>
-              <p>Unknown information won't automatically count against a score.</p>
-            </div>
-          </div>
+          <SectionHeading
+            eyebrow="YOUR PLAN"
+            title="Active goals"
+          />
+
+          {activeGoals.length === 0 ? (
+            <p className="empty-state">
+              No active goals have been added yet.
+            </p>
+          ) : (
+            activeGoals.slice(0, 5).map((goal) => (
+              <div className="observation" key={goal.id}>
+                <span className="observation-icon green-icon">
+                  ◎
+                </span>
+
+                <div>
+                  <strong>{goal.title}</strong>
+                  <p>{goal.description || goal.goal_horizon}</p>
+                </div>
+              </div>
+            ))
+          )}
         </div>
+      </section>
+
+      <section className="dashboard-section">
+        <SectionHeading
+          eyebrow="LATEST ENTRIES"
+          title="Recent records"
+        />
+
+        <RecordList
+          records={recentRecords}
+          emptyMessage="Your records will appear here when you start logging information."
+        />
       </section>
     </>
   );
@@ -276,73 +508,88 @@ function OverviewPage() {
 
 function EmptyModule({
   tab,
+  records,
 }: {
   tab: Exclude<Tab, "Overview" | "AI / Input">;
+  records: HealthRecord[];
 }) {
-  const details: Record<
-    typeof tab,
-    { icon: string; title: string; text: string; items: string[] }
-  > = {
+  const matchingRecords = records.filter((record) => {
+    if (tab === "Activity") {
+      return ["activity", "performance"].includes(
+        record.record_type,
+      );
+    }
+
+    if (tab === "Nutrition") {
+      return ["meal", "hydration", "supplement"].includes(
+        record.record_type,
+      );
+    }
+
+    return ["sleep", "recovery"].includes(record.record_type);
+  });
+
+  const copy = {
     Activity: {
       icon: "↗",
-      title: "Your activity timeline is taking shape.",
-      text: "This space will bring structured training and everyday movement together.",
-      items: ["Strength training", "Sprints and performance", "Skiing and other sports", "General movement"],
+      title: "Your activity timeline.",
+      text: "Training and everyday movement recorded in your account.",
     },
     Nutrition: {
       icon: "◉",
-      title: "A clearer picture of nutrition.",
-      text: "Meals and nutrients will be organized here, with estimates clearly distinguished from measured values.",
-      items: ["Meals and snacks", "Macronutrients", "Micronutrients", "Hydration and supplements"],
+      title: "Your nutrition records.",
+      text: "Meals, hydration, and supplements recorded in your account.",
     },
     Recovery: {
       icon: "☾",
-      title: "Recovery deserves its own context.",
-      text: "Sleep, soreness, stress, and other recovery signals will live together here.",
-      items: ["Sleep history and timing", "Soreness and fatigue", "Stress and mood check-ins", "Recovery trends"],
+      title: "Your recovery records.",
+      text: "Sleep and recovery information recorded in your account.",
     },
-  };
-
-  const content = details[tab];
+  }[tab];
 
   return (
-    <div className="module-layout">
-      <div className="card module-intro">
-        <div className="module-icon">{content.icon}</div>
-        <div className="eyebrow">COMING TO LIFE</div>
-        <h2>{content.title}</h2>
-        <p>{content.text}</p>
-        <span className="module-status">Foundation being built</span>
-      </div>
-      <div className="card module-list">
-        <div className="eyebrow">WHAT BELONGS HERE</div>
-        {content.items.map((item, index) => (
-          <div className="module-list-item" key={item}>
-            <span className="module-list-number">0{index + 1}</span>
-            <strong>{item}</strong>
-            <span className="module-list-arrow">↗</span>
-          </div>
-        ))}
+    <div className="card module-intro">
+      <div className="module-icon">{copy.icon}</div>
+      <div className="eyebrow">DATABASE RECORDS</div>
+      <h2>{copy.title}</h2>
+      <p>{copy.text}</p>
+
+      <div className="dashboard-section">
+        <RecordList
+          records={matchingRecords}
+          emptyMessage="Nothing recorded in this category yet."
+        />
       </div>
     </div>
   );
 }
 
-function InputPage() {
+function InputPage({
+  onSaved,
+}: {
+  onSaved: () => Promise<void>;
+}) {
   const [entry, setEntry] = useState("");
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
-  const [savedCount, setSavedCount] = useState(0);
+  const [error, setError] = useState("");
+  const [createdCount, setCreatedCount] = useState<number | null>(null);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(
+    event: React.FormEvent<HTMLFormElement>,
+  ) {
     event.preventDefault();
 
     const originalText = entry.trim();
 
-    if (!originalText || isSaving) return;
+    if (!originalText || saving) return;
 
-    setIsSaving(true);
+    setSaving(true);
     setMessage("");
+    setError("");
+    setCreatedCount(null);
+
+    let submissionId: string | null = null;
 
     try {
       const response = await fetch("/api/submissions", {
@@ -350,28 +597,78 @@ function InputPage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ originalText }),
+        body: JSON.stringify({
+          originalText,
+          inputMethod: "manual",
+        }),
       });
 
       const result = await response.json();
 
-      if (!response.ok) {
-        throw new Error(result.message || "Could not save this submission.");
+      if (!response.ok || !result.success || !result.id) {
+        throw new Error(
+          result.message || "Unable to save this submission.",
+        );
       }
 
+      submissionId = result.id;
       setEntry("");
-      setSavedCount((count) => count + 1);
-      setMessage(
-        "Saved securely. Your original submission is preserved and ready for processing."
+
+      const processResponse = await fetch(
+        `/api/submissions/${submissionId}/process`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        },
       );
-    } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong while saving. Your text is still in the box."
+
+      const processResult = await processResponse.json();
+
+      if (!processResponse.ok || !processResult.success) {
+        throw new Error(
+          processResult.message ||
+            "Your original note was saved, but processing could not finish.",
+        );
+      }
+
+      if (processResult.alreadyProcessed) {
+        setMessage(
+          "This entry was already processed. No duplicate records were created.",
+        );
+      } else {
+        const count = Number(
+          processResult.createdRecordCount ?? 0,
+        );
+
+        setCreatedCount(count);
+
+        setMessage(
+          count === 1
+            ? "Your entry was organized and one record was saved."
+            : `Your entry was organized and ${count} records were saved.`,
+        );
+      }
+
+      await onSaved();
+    } catch (err) {
+      const detail =
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while saving.";
+
+      setError(
+        submissionId
+          ? `Your original note is safely saved, but processing needs attention. ${detail}`
+          : detail,
       );
+
+      if (submissionId) {
+        await onSaved();
+      }
     } finally {
-      setIsSaving(false);
+      setSaving(false);
     }
   }
 
@@ -380,9 +677,10 @@ function InputPage() {
       <div className="card input-main">
         <div className="eyebrow">QUICK CAPTURE</div>
         <h2>What's worth logging?</h2>
+
         <p>
-          Write naturally. Your original submission will be saved privately
-          before any processing happens.
+          Write naturally. Your original submission is preserved
+          before the secretary organizes it.
         </p>
 
         <form onSubmit={handleSubmit}>
@@ -396,26 +694,51 @@ function InputPage() {
             onChange={(event) => {
               setEntry(event.target.value);
               setMessage("");
+              setError("");
+              setCreatedCount(null);
             }}
-            placeholder="Example: Slept from 10:45 pm to 7:15 am. Had breakfast, then went for a bike ride..."
+            placeholder="Write a workout, meal, sleep update, recovery note, performance result, or anything else worth tracking..."
             rows={7}
+            maxLength={20000}
+            required
           />
 
           <div className="input-form-footer">
-            <span>Original text preserved · {savedCount} saved this session</span>
+            <span>{entry.length} / 20,000 characters</span>
+
             <button
               className="primary-button"
               type="submit"
-              disabled={!entry.trim() || isSaving}
+              disabled={!entry.trim() || saving}
             >
-              {isSaving ? "Saving..." : "Save entry"} <span>↗</span>
+              {saving ? "Organizing..." : "Send to secretary"}
+              <span>↗</span>
             </button>
           </div>
         </form>
 
         {message && (
-          <div className="form-message" role="status" aria-live="polite">
-            {message}
+          <div className="form-message" role="status">
+            <strong>Entry saved</strong>
+            <p>{message}</p>
+            {createdCount !== null && (
+              <p>
+                {createdCount} structured{" "}
+                {createdCount === 1 ? "record" : "records"} added
+                to your health history.
+              </p>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <div className="data-error" role="alert">
+            <strong>Processing needs attention</strong>
+            <p>{error}</p>
+            <p>
+              Your original submission remains preserved. It has not
+              been discarded.
+            </p>
           </div>
         )}
       </div>
@@ -423,34 +746,38 @@ function InputPage() {
       <div className="input-side">
         <div className="card input-side-card">
           <div className="card-icon blue-icon">✳</div>
-          <h3>One inbox. Many data types.</h3>
+          <h3>Your digital secretary.</h3>
+
           <p>
-            Workouts, meals, sleep, recovery notes, performance results, and
-            general context can all start here.
+            Workouts, meals, sleep, recovery notes, performance results,
+            and general context can all start here.
           </p>
         </div>
 
         <div className="card input-side-card">
-          <div className="eyebrow">HOW PROCESSING WILL WORK</div>
+          <div className="eyebrow">HOW IT WORKS</div>
+
           <div className="process-step">
             <span>01</span>
             <div>
               <strong>Capture</strong>
-              <p>Your original submission is preserved.</p>
+              <p>Your original wording is preserved.</p>
             </div>
           </div>
+
           <div className="process-step">
             <span>02</span>
             <div>
-              <strong>Organize</strong>
-              <p>Clear details are filed into structured records.</p>
+              <strong>Interpret</strong>
+              <p>Recognizable information is organized into records.</p>
             </div>
           </div>
+
           <div className="process-step">
             <span>03</span>
             <div>
-              <strong>Review</strong>
-              <p>Ambiguous details are flagged for confirmation.</p>
+              <strong>Remember</strong>
+              <p>Structured records become part of your searchable history.</p>
             </div>
           </div>
         </div>
@@ -461,14 +788,105 @@ function InputPage() {
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>("Overview");
+  const [records, setRecords] = useState<HealthRecord[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [snapshots, setSnapshots] = useState<ScoreSnapshot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
   const copy = pageCopy[activeTab];
+
+  const loadDashboard = useCallback(async () => {
+    setError("");
+    setRefreshing(true);
+
+    try {
+      const [
+        recordsResponse,
+        goalsResponse,
+        scoresResponse,
+      ] = await Promise.all([
+        fetch("/api/records", { cache: "no-store" }),
+        fetch("/api/goals", { cache: "no-store" }),
+        fetch("/api/scores", { cache: "no-store" }),
+      ]);
+
+      const [
+        recordsResult,
+        goalsResult,
+        scoresResult,
+      ] = await Promise.all([
+        recordsResponse.json(),
+        goalsResponse.json(),
+        scoresResponse.json(),
+      ]);
+
+      if (!recordsResponse.ok || !recordsResult.success) {
+        throw new Error(
+          recordsResult.message || "Unable to load records.",
+        );
+      }
+
+      if (!goalsResponse.ok || !goalsResult.success) {
+        throw new Error(
+          goalsResult.message || "Unable to load goals.",
+        );
+      }
+
+      if (!scoresResponse.ok || !scoresResult.success) {
+        throw new Error(
+          scoresResult.message ||
+            "Unable to load score snapshots.",
+        );
+      }
+
+      setRecords(
+        (recordsResult.records ?? []).filter(
+          (record: HealthRecord) =>
+            record.status === "active",
+        ),
+      );
+
+      setGoals(goalsResult.goals ?? []);
+      setSnapshots(scoresResult.snapshots ?? []);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load your dashboard.",
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
+
+  const sortedRecords = useMemo(
+    () =>
+      [...records].sort(
+        (a, b) =>
+          new Date(b.occurred_at).getTime() -
+          new Date(a.occurred_at).getTime(),
+      ),
+    [records],
+  );
 
   return (
     <main className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">p<span>.</span></div>
-          <div className="brand-name">personal<span>tracker</span></div>
+          <div className="brand-mark">
+            p<span>.</span>
+          </div>
+
+          <div className="brand-name">
+            personal<span>tracker</span>
+          </div>
         </div>
 
         <div className="sidebar-label">WORKSPACE</div>
@@ -476,28 +894,43 @@ export default function Home() {
         <nav className="nav-list" aria-label="Main navigation">
           {tabs.map((tab) => (
             <button
-              className={`nav-item ${activeTab === tab.name ? "active" : ""}`}
+              className={`nav-item ${
+                activeTab === tab.name ? "active" : ""
+              }`}
               key={tab.name}
               onClick={() => setActiveTab(tab.name)}
             >
               <span className="nav-icon">{tab.icon}</span>
               <span>{tab.name}</span>
-              {activeTab === tab.name && <span className="nav-active-dot" />}
+
+              {activeTab === tab.name && (
+                <span className="nav-active-dot" />
+              )}
             </button>
           ))}
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="privacy-indicator"><span /> PRIVATE WORKSPACE</div>
-          <div className="sidebar-version">PERSONAL TRACKER <span>·</span> v0.1</div>
+          <div className="privacy-indicator">
+            <span /> PRIVATE WORKSPACE
+          </div>
+
+          <div className="sidebar-version">
+            PERSONAL TRACKER <span>·</span> v0.2
+          </div>
         </div>
       </aside>
 
       <div className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">Workspace <span>/</span> {activeTab}</div>
+          <div className="breadcrumb">
+            Workspace <span>/</span> {activeTab}
+          </div>
+
           <div className="topbar-right">
-            <span className="today-label">YOUR PERSONAL OVERVIEW</span>
+            <span className="today-label">
+              YOUR PERSONAL OVERVIEW
+            </span>
             <div className="avatar">PT</div>
           </div>
         </header>
@@ -509,31 +942,71 @@ export default function Home() {
               <h1>{copy.title}</h1>
               <p>{copy.description}</p>
             </div>
-            <div className="date-chip"><span>◷</span> Today <span className="date-chevron">⌄</span></div>
+
+            <button
+              className="date-chip"
+              type="button"
+              onClick={() => void loadDashboard()}
+              disabled={refreshing}
+            >
+              <span>↻</span>
+              {refreshing ? "Refreshing" : "Refresh"}
+            </button>
           </div>
 
-          <div className="demo-banner">
-            <span className="demo-banner-icon">i</span>
-            <span>
-              <strong>Preview mode:</strong> This screen uses illustrative sample
-              data. No personal records have been entered or saved.
-            </span>
-          </div>
+          {error && (
+            <div className="data-error" role="alert">
+              {error}
 
-          {activeTab === "Overview" && <OverviewPage />}
-
-          {(activeTab === "Activity" ||
-            activeTab === "Nutrition" ||
-            activeTab === "Recovery") && (
-            <EmptyModule tab={activeTab} />
+              <button
+                type="button"
+                onClick={() => void loadDashboard()}
+              >
+                Retry
+              </button>
+            </div>
           )}
 
-          {activeTab === "AI / Input" && <InputPage />}
+          {loading ? (
+            <div className="card module-intro">
+              <div className="eyebrow">
+                YOUR PRIVATE DATABASE
+              </div>
+
+              <h2>Loading your records...</h2>
+              <p>Connecting the dashboard to your account.</p>
+            </div>
+          ) : (
+            <>
+              {activeTab === "Overview" && (
+                <OverviewPage
+                  records={sortedRecords}
+                  goals={goals}
+                  snapshots={snapshots}
+                />
+              )}
+
+              {(activeTab === "Activity" ||
+                activeTab === "Nutrition" ||
+                activeTab === "Recovery") && (
+                <EmptyModule
+                  tab={activeTab}
+                  records={sortedRecords}
+                />
+              )}
+
+              {activeTab === "AI / Input" && (
+                <InputPage onSaved={loadDashboard} />
+              )}
+            </>
+          )}
 
           <footer className="page-footer">
             <span>PERSONAL TRACKER</span>
+
             <span>
-              Built around context, not isolated numbers. <span className="footer-spark">✳</span>
+              Built around context, not isolated numbers.
+              <span className="footer-spark"> ✳</span>
             </span>
           </footer>
         </div>
